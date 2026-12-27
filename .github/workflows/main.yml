@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       target_device:
-        description: "UN1CA Target Codename (check target/ folder, e.g. a52q, m52xq, b0q)"
+        description: "UN1CA Target Codename (e.g. m52xq, a52sxq, b0q)"
         required: true
         default: "m52xq"
         type: string
       clean_build:
-        description: "Clean previous workspace?"
+        description: "Clean previous build output?"
         required: false
         default: "true"
         type: string
@@ -23,10 +23,10 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: Free up maximum disk space
+      - name: Free up runner disk space
         uses: jlumbroso/free-disk-space@main
         with:
-          tool-cache: false
+          preinstalled-runtimes: false
           android: true
           dotnet: true
           haskell: true
@@ -34,36 +34,40 @@ jobs:
           docker-images: true
           swap-storage: true
 
-      - name: Checkout UN1CA repository
-        uses: actions/checkout@v4
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v5
         with:
           submodules: recursive
+          fetch-depth: 1
 
-      - name: Install UN1CA build dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y \
-            attr bash bc bison build-essential cpio curl \
-            e2fsprogs ffmpeg gawk git jq liblz4-tool lz4 \
-            openjdk-17-jdk p7zip-full python3 python3-pip \
-            python3-venv rsync unzip wget xmlstarlet zip zstd \
-            aria2 erofs-utils
+          sudo apt-get install -y --no-install-recommends \
+            aria2 attr bash bc bison build-essential cpio curl \
+            e2fsprogs erofs-utils ffmpeg gawk git jq lz4 \
+            openjdk-17-jdk p7zip-full python3 python3-pip python3-venv \
+            rsync unzip wget xmlstarlet zip zstd
 
-      - name: Check if target device exists
+      - name: Verify target device directory
         run: |
           if [ ! -d "target/${{ inputs.target_device }}" ]; then
-            echo "ERROR: target/${{ inputs.target_device }} ei repo-te nei!"
+            echo "ERROR: target/${{ inputs.target_device }} ei repository-te nei."
             echo "Available targets:"
-            ls -1 target/
+            ls -1 target/ || true
             exit 1
           fi
 
-      - name: Run UN1CA Build
+      - name: Run UN1CA build
         run: |
+          if [ "${{ inputs.clean_build }}" = "true" ]; then
+            rm -rf out/ work/
+          fi
           source ./buildenv.sh "${{ inputs.target_device }}"
           ./scripts/make_rom.sh
 
-      - name: Upload built ROM ZIP to GitHub Release
+      - name: Upload built ROM to GitHub Release
+        if: success()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "unica-${{ inputs.target_device }}-${{ github.run_number }}"
@@ -71,3 +75,4 @@ jobs:
           files: |
             out/*.zip
             out/*.tar.md5
+          fail_on_unmatched_files: false
