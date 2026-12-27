@@ -1,0 +1,73 @@
+name: UN1CA Cloud Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_device:
+        description: "UN1CA Target Codename (check target/ folder, e.g. a52q, m52xq, b0q)"
+        required: true
+        default: "m52xq"
+        type: string
+      clean_build:
+        description: "Clean previous workspace?"
+        required: false
+        default: "true"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-unica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Free up maximum disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout UN1CA repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install UN1CA build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            attr bash bc bison build-essential cpio curl \
+            e2fsprogs ffmpeg gawk git jq liblz4-tool lz4 \
+            openjdk-17-jdk p7zip-full python3 python3-pip \
+            python3-venv rsync unzip wget xmlstarlet zip zstd \
+            aria2 erofs-utils
+
+      - name: Check if target device exists
+        run: |
+          if [ ! -d "target/${{ inputs.target_device }}" ]; then
+            echo "ERROR: target/${{ inputs.target_device }} ei repo-te nei!"
+            echo "Available targets:"
+            ls -1 target/
+            exit 1
+          fi
+
+      - name: Run UN1CA Build
+        run: |
+          source ./buildenv.sh "${{ inputs.target_device }}"
+          ./scripts/make_rom.sh
+
+      - name: Upload built ROM ZIP to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "unica-${{ inputs.target_device }}-${{ github.run_number }}"
+          name: "UN1CA ${{ inputs.target_device }} #${{ github.run_number }}"
+          files: |
+            out/*.zip
+            out/*.tar.md5
